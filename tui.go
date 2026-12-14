@@ -229,6 +229,19 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.toggleBot()
 			return m, nil
 		}
+		if key == "a" {
+			if autoStartInstalled() {
+				_ = setAutoStart(false)
+				m.status = "auto-start at login: off"
+			} else {
+				if err := setAutoStart(true); err != nil {
+					m.status, m.err = "autostart failed: "+err.Error(), true
+				} else {
+					m.status = "auto-start at login: on"
+				}
+			}
+			return m, nil
+		}
 		var cmd tea.Cmd
 		m.token, cmd = m.token.Update(msg)
 		return m, cmd
@@ -411,7 +424,7 @@ func (m *model) View() string {
 		}
 		b.WriteString(fmt.Sprintf("State: %s\n", state))
 		b.WriteString(fmt.Sprintf("Authorized chats: %v\n", m.cfg.AllowedChats))
-		b.WriteString("\n" + dimStyle.Render("ctrl+s: save token - t: start/stop - esc: back"))
+		b.WriteString("\n" + dimStyle.Render("ctrl+s: save token - t: start/stop - a: toggle auto-start at login - esc: back"))
 		b.WriteString("\n" + dimStyle.Render("Create a bot with @BotFather, paste its token here, start it, then message it once - it replies with your chat id, which you authorize here or in the config file."))
 	case scrWatch:
 		b.WriteString(titleStyle.Render("Watchdog - keep bots running") + "\n\n")

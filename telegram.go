@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,10 +23,17 @@ type Bot struct {
 	token string
 	cfg   *Config
 	wd    *Watchdog
+
+	started time.Time
+	mu      sync.Mutex
+	limiter map[int64][]time.Time
+	sched   *scheduler
 }
 
 func NewBot(cfg *Config, wd *Watchdog) *Bot {
-	return &Bot{token: strings.TrimSpace(cfg.TelegramToken), cfg: cfg, wd: wd}
+	b := &Bot{token: strings.TrimSpace(cfg.TelegramToken), cfg: cfg, wd: wd, started: time.Now(), limiter: map[int64][]time.Time{}}
+	b.sched = &scheduler{items: map[string]*schedItem{}}
+	return b
 }
 
 func (b *Bot) ready() bool { return b.token != "" }
@@ -122,6 +130,8 @@ func (b *Bot) Run(ctx context.Context) {
 		return
 	}
 	offset := int64(0)
+	go b.RunHeartbeat(ctx)
+	go b.RunScheduler(ctx)
 	for ctx.Err() == nil {
 		pollCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 		raw, err := b.api(pollCtx, "getUpdates", map[string]any{"offset": offset, "timeout": 25})
@@ -138,7 +148,12 @@ func (b *Bot) Run(ctx context.Context) {
 					Chat struct {
 						ID int64 `json:"id"`
 					} `json:"chat"`
-					Text string `json:"text"`
+					Text     string `json:"text"`
+					Document *struct {
+						FileID   string `json:"file_id"`
+						FileName string `json:"file_name"`
+						FileSize int64  `json:"file_size"`
+					} `json:"document"`
 				} `json:"message"`
 			} `json:"result"`
 		}
@@ -148,7 +163,14 @@ func (b *Bot) Run(ctx context.Context) {
 		}
 		for _, u := range resp.Result {
 			offset = u.UpdateID + 1
-			if u.Message != nil && strings.TrimSpace(u.Message.Text) != "" {
+			if u.Message == nil {
+				continue
+			}
+			if u.Message.Document != nil {
+				b.handleDocument(u.Message.Chat.ID, u.Message.Document.FileID, u.Message.Document.FileName, u.Message.Document.FileSize)
+				continue
+			}
+			if strings.TrimSpace(u.Message.Text) != "" {
 				b.handle(u.Message.Chat.ID, u.Message.Text)
 			}
 		}
@@ -167,6 +189,14 @@ func (b *Bot) handle(chatID int64, text string) {
 		))
 		return
 	}
+	if !b.limited(chatID) {
+		b.send(chatID, "rate limited - try again in a moment")
+		return
+	}
+	b.audit(chatID, text)
+	if b.handleRemote(chatID, cmd, arg) {
+		return
+	}
 	switch cmd {
 	case "/help", "/start":
 		b.send(chatID, strings.Join([]string{
@@ -175,13 +205,25 @@ func (b *Bot) handle(chatID int64, text string) {
 			"/ps [filter] - top processes",
 			"/kill <pid|name> - stop a process",
 			"/startapp <full path> - launch a program",
+			"/screen - screenshot of the laptop",
+			"/run <command> - run a shell command",
+			"/locate - where the laptop is (Wi-Fi based)",
 			"/clean - delete temp files",
 			"/bin - empty the recycle bin",
-			"/lock - lock the screen",
+			"/lock [pin] - lock the screen",
 			"/get <path> - send me a file from the laptop",
+			"send a file here to save it on the laptop",
 			"/watch <name>=<path> - keep a bot running",
 			"/unwatch <name> - stop watching",
 			"/watchlist - what is watched",
+			"/group <name> <path> - add to a named group",
+			"/groups - list groups",
+			"/startgroup <name> - start every exe in a group",
+			"/stopgroup <name> - stop them",
+			"/at HH:MM <command> - run daily at a time",
+			"/sched - list scheduled commands",
+			"/autostart on|off - start the bot at login",
+			"/killall [pin] - stop all watched bots",
 		}, "\n"))
 	case "/status":
 		lines := []string{systemStats(), "watched bots:"}
@@ -259,6 +301,9 @@ func (b *Bot) handle(chatID int64, text string) {
 		}
 		b.send(chatID, "recycle bin emptied")
 	case "/lock":
+		if !b.checkPin(chatID, arg) {
+			return
+		}
 		if err := lockWorkstation(); err != nil {
 			b.send(chatID, "lock failed: "+err.Error())
 			return

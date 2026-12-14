@@ -19,6 +19,20 @@ type Config struct {
 	AllowedChats  []int64     `json:"allowed_chat_ids"`
 	Watch         []WatchItem `json:"watch"`
 	BotEnabled    bool        `json:"bot_enabled"`
+
+	// Phase-2 settings.
+	Pin       string              `json:"pin,omitempty"`        // required for destructive commands when set
+	InboxDir  string              `json:"inbox_dir,omitempty"`  // where /put files land
+	Groups    map[string][]string `json:"groups,omitempty"`     // named exe groups
+	AutoStart bool                `json:"auto_start,omitempty"` // run --bot at login
+}
+
+func (c *Config) inboxDir() string {
+	if c.InboxDir != "" {
+		return c.InboxDir
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "Downloads", "laptopctl_inbox")
 }
 
 func configPath() string {
