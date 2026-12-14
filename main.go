@@ -63,6 +63,32 @@ func main() {
 				fmt.Printf("%-26s pid %-7d mem %6.0f MB\n", p.Name, p.PID, float64(p.Memory)/1024/1024)
 			}
 			return
+		case "photo":
+			path := "photo.png"
+			if len(os.Args) > 2 {
+				path = os.Args[2]
+			}
+			if err := photoCapture(path); err != nil {
+				fmt.Println(err)
+				return
+			}
+			fmt.Println("saved", path)
+			return
+		case "listen":
+			secs := 3
+			if len(os.Args) > 2 {
+				fmt.Sscanf(os.Args[2], "%d", &secs)
+			}
+			path := "mic.wav"
+			if len(os.Args) > 3 {
+				path = os.Args[3]
+			}
+			if err := recordWav(secs, path); err != nil {
+				fmt.Println(err)
+				return
+			}
+			fmt.Println("saved", path)
+			return
 		}
 	}
 

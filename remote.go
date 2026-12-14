@@ -256,6 +256,33 @@ func (b *Bot) handleRemote(chatID int64, cmd, arg string) bool {
 		}
 		b.send(chatID, fmt.Sprintf("killed %d watched process(es)", killed))
 		return true
+	case "/photo", "/camera":
+		path := filepath.Join(os.TempDir(), fmt.Sprintf("photo_%d.png", time.Now().Unix()))
+		if err := photoCapture(path); err != nil {
+			b.send(chatID, "photo failed: "+err.Error())
+			return true
+		}
+		defer os.Remove(path)
+		if err := b.sendDocument(chatID, path); err != nil {
+			b.send(chatID, "photo send failed: "+err.Error())
+		}
+		return true
+	case "/listen", "/mic":
+		secs := 5
+		if n, err := strconv.Atoi(strings.TrimSpace(arg)); err == nil && n > 0 {
+			secs = n
+		}
+		path := filepath.Join(os.TempDir(), fmt.Sprintf("mic_%d.wav", time.Now().Unix()))
+		b.send(chatID, fmt.Sprintf("recording %ds from the microphone...", secs))
+		if err := recordWav(secs, path); err != nil {
+			b.send(chatID, "listen failed: "+err.Error())
+			return true
+		}
+		defer os.Remove(path)
+		if err := b.sendDocument(chatID, path); err != nil {
+			b.send(chatID, "audio send failed: "+err.Error())
+		}
+		return true
 	}
 	return false
 }

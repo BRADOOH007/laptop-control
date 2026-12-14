@@ -206,6 +206,8 @@ func (b *Bot) handle(chatID int64, text string) {
 			"/kill <pid|name> - stop a process",
 			"/startapp <full path> - launch a program",
 			"/screen - screenshot of the laptop",
+			"/photo - camera snapshot",
+			"/listen [seconds] - record the microphone",
 			"/run <command> - run a shell command",
 			"/locate - where the laptop is (Wi-Fi based)",
 			"/clean - delete temp files",
