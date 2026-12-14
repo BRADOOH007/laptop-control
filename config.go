@@ -25,6 +25,10 @@ type Config struct {
 	InboxDir  string              `json:"inbox_dir,omitempty"`  // where /put files land
 	Groups    map[string][]string `json:"groups,omitempty"`     // named exe groups
 	AutoStart bool                `json:"auto_start,omitempty"` // run --bot at login
+
+	// Console window size remembered across launches.
+	ConsoleCols int `json:"console_cols,omitempty"`
+	ConsoleRows int `json:"console_rows,omitempty"`
 }
 
 func (c *Config) inboxDir() string {

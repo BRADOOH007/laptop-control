@@ -5,7 +5,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"syscall"
 	"unsafe"
@@ -15,14 +14,35 @@ type consoleCoord struct{ X, Y int16 }
 
 type consoleRect struct{ Left, Top, Right, Bottom int16 }
 
-func setupConsole(title string, cols, rows int16) {
-	// The console host honors "mode con" most reliably for the character grid.
-	if cmd := exec.Command("cmd", "/c", fmt.Sprintf("mode con cols=%d lines=%d", cols, rows)); cmd != nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-		_ = cmd.Run()
+// consoleSize reads the current console window size in characters.
+func consoleSize() (int16, int16) {
+	k32 := syscall.NewLazyDLL("kernel32.dll")
+	info := k32.NewProc("GetConsoleScreenBufferInfo")
+	var csbi struct {
+		Size, CursorPosition consoleCoord
+		Attributes           uint16
+		Window               consoleRect
+		MaximumWindowSize    consoleCoord
 	}
+	handle := syscall.Handle(STD_OUTPUT_HANDLE_CONST)
+	r, _, _ := info.Call(uintptr(handle), uintptr(unsafe.Pointer(&csbi)))
+	if r == 0 {
+		return 0, 0
+	}
+	return csbi.Window.Right - csbi.Window.Left + 1, csbi.Window.Bottom - csbi.Window.Top + 1
+}
+
+func setupConsole(title string, cols, rows int16) {
 	k32 := syscall.NewLazyDLL("kernel32.dll")
 	user32 := syscall.NewLazyDLL("user32.dll")
+
+	if cols > 0 && rows > 0 {
+		// The console host honors "mode con" most reliably for the character grid.
+		if cmd := exec.Command("cmd", "/c", fmt.Sprintf("mode con cols=%d lines=%d", cols, rows)); cmd != nil {
+			cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+			_ = cmd.Run()
+		}
+	}
 
 	setTitle := k32.NewProc("SetConsoleTitleW")
 	setBuffer := k32.NewProc("SetConsoleScreenBufferSize")
@@ -37,13 +57,13 @@ func setupConsole(title string, cols, rows int16) {
 		setTitle.Call(uintptr(unsafe.Pointer(titlePtr)))
 	}
 
-	out := syscall.Handle(os.Stdout.Fd())
-	_ = out
 	handle := syscall.Handle(STD_OUTPUT_HANDLE_CONST)
-	bufferSize := uintptr(uint32(uint16(cols)) | uint32(uint16(rows))<<16)
-	setBuffer.Call(uintptr(handle), bufferSize)
-	rect := consoleRect{0, 0, cols - 1, rows - 1}
-	setWindow.Call(uintptr(handle), 1, uintptr(unsafe.Pointer(&rect)))
+	if cols > 0 && rows > 0 {
+		bufferSize := uintptr(uint32(uint16(cols)) | uint32(uint16(rows))<<16)
+		setBuffer.Call(uintptr(handle), bufferSize)
+		rect := consoleRect{0, 0, cols - 1, rows - 1}
+		setWindow.Call(uintptr(handle), 1, uintptr(unsafe.Pointer(&rect)))
+	}
 
 	hwnd, _, _ := getConsole.Call()
 	if hwnd == 0 {

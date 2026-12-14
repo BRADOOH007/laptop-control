@@ -104,10 +104,15 @@ func main() {
 	}
 
 	m := newModel(cfg, wd, bot)
-	setupConsole("Laptop Control", 100, 32)
+	setupConsole("Laptop Control", int16(cfg.ConsoleCols), int16(cfg.ConsoleRows))
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
+	}
+	// Remember the window size the user left it at.
+	if cols, rows := consoleSize(); cols > 0 && rows > 0 {
+		cfg.ConsoleCols, cfg.ConsoleRows = int(cols), int(rows)
+		_ = cfg.save()
 	}
 }
