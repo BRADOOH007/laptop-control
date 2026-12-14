@@ -10,13 +10,14 @@ import (
 )
 
 type Watchdog struct {
-	cfg   *Config
-	mu    sync.Mutex
-	alert func(string)
+	cfg    *Config
+	mu     sync.Mutex
+	alert  func(string)
+	Events chan string
 }
 
 func NewWatchdog(cfg *Config) *Watchdog {
-	return &Watchdog{cfg: cfg}
+	return &Watchdog{cfg: cfg, Events: make(chan string, 100)}
 }
 
 func (w *Watchdog) SetAlert(fn func(string)) {
@@ -26,6 +27,10 @@ func (w *Watchdog) SetAlert(fn func(string)) {
 }
 
 func (w *Watchdog) notify(text string) {
+	select {
+	case w.Events <- text:
+	default:
+	}
 	w.mu.Lock()
 	fn := w.alert
 	w.mu.Unlock()

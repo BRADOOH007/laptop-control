@@ -43,6 +43,7 @@ var menuItems = []string{
 type procsMsg []ProcInfo
 type statusMsg string
 type errMsg string
+type watchMsg string
 
 type model struct {
 	cfg    *Config
@@ -62,6 +63,8 @@ type model struct {
 	watchPath textinput.Model
 	watchIx   int
 	watchAdd  bool
+	appPath   textinput.Model
+	starting  bool
 	w, h      int
 }
 
@@ -76,10 +79,17 @@ func newModel(cfg *Config, wd *Watchdog, bot *Bot) *model {
 	wp := textinput.New()
 	wp.Placeholder = "full path to the exe"
 	wp.Width = 60
-	return &model{cfg: cfg, wd: wd, bot: bot, token: tok, watchName: wn, watchPath: wp}
+	ap := textinput.New()
+	ap.Placeholder = "full path of the app to start, e.g. C:\\tools\\mybot.exe"
+	ap.Width = 60
+	return &model{cfg: cfg, wd: wd, bot: bot, token: tok, watchName: wn, watchPath: wp, appPath: ap}
 }
 
-func (m *model) Init() tea.Cmd { return nil }
+func waitWatch(ch chan string) tea.Cmd {
+	return func() tea.Msg { return watchMsg(<-ch) }
+}
+
+func (m *model) Init() tea.Cmd { return waitWatch(m.wd.Events) }
 
 func refreshProcs() tea.Cmd {
 	return func() tea.Msg {
@@ -112,6 +122,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = string(msg)
 		m.err = true
 		return m, nil
+	case watchMsg:
+		m.status = string(msg)
+		m.err = false
+		return m, waitWatch(m.wd.Events)
 	}
 	return m, nil
 }
@@ -141,6 +155,32 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 	case scrProcs:
+		if m.starting {
+			switch key {
+			case "esc":
+				m.starting = false
+				m.appPath.Blur()
+				m.status = "start cancelled"
+				return m, nil
+			case "enter", "ctrl+s":
+				path := strings.TrimSpace(m.appPath.Value())
+				m.starting = false
+				m.appPath.Blur()
+				if path == "" {
+					m.status, m.err = "start needs a full path", true
+					return m, nil
+				}
+				if err := startApp(path); err != nil {
+					m.status, m.err = "start failed: "+err.Error(), true
+				} else {
+					m.status, m.err = "started: "+path, false
+				}
+				return m, refreshProcs()
+			}
+			var cmd tea.Cmd
+			m.appPath, cmd = m.appPath.Update(msg)
+			return m, cmd
+		}
 		switch key {
 		case "esc":
 			m.screen = scrMenu
@@ -154,6 +194,11 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		case "r":
 			return m, refreshProcs()
+		case "s":
+			m.starting = true
+			m.appPath.SetValue("")
+			m.appPath.Focus()
+			return m, nil
 		case "x", "delete":
 			if len(m.procs) > 0 {
 				p := m.procs[m.procIx]
@@ -295,6 +340,8 @@ func (m *model) menuAction() (tea.Model, tea.Cmd) {
 	case 3:
 		if err := lockWorkstation(); err != nil {
 			m.status, m.err = "lock failed: "+err.Error(), true
+		} else {
+			m.status, m.err = "computer locked - unlock to come back", false
 		}
 	case 4:
 		m.screen = scrBot
@@ -329,6 +376,11 @@ func (m *model) View() string {
 		b.WriteString("\n" + dimStyle.Render("up/down: select - enter: run - q: quit"))
 	case scrProcs:
 		b.WriteString(titleStyle.Render("Processes (sorted by memory)") + "\n\n")
+		if m.starting {
+			b.WriteString("Start app: " + m.appPath.View() + "\n")
+			b.WriteString("\n" + dimStyle.Render("enter: start - esc: cancel"))
+			break
+		}
 		visible := m.height() - 6
 		start := 0
 		if m.procIx >= visible {
@@ -347,7 +399,7 @@ func (m *model) View() string {
 				b.WriteString("  " + line + "\n")
 			}
 		}
-		b.WriteString("\n" + dimStyle.Render("up/down: select - x: kill - r: refresh - esc: back"))
+		b.WriteString("\n" + dimStyle.Render("up/down: select - x: kill - s: start app - r: refresh - esc: back"))
 	case scrBot:
 		b.WriteString(titleStyle.Render("Telegram bot (phone control)") + "\n\n")
 		b.WriteString("Bot token: " + m.token.View() + "\n\n")
