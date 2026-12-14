@@ -363,7 +363,9 @@ func (m *model) View() string {
 	b := strings.Builder{}
 	switch m.screen {
 	case scrMenu:
-		b.WriteString(titleStyle.Render("Laptop Control") + "\n\n")
+		b.WriteString(titleStyle.Render("   ______________________") + "\n")
+		b.WriteString(titleStyle.Render("  |  >_   Laptop Control |") + "\n")
+		b.WriteString(titleStyle.Render("  |______________________|") + "\n\n")
 		for i, item := range menuItems {
 			prefix := "  "
 			style := dimStyle
