@@ -6,7 +6,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -20,6 +24,7 @@ const (
 	scrProcs
 	scrBot
 	scrWatch
+	scrGroups
 )
 
 var (
@@ -35,8 +40,12 @@ var menuItems = []string{
 	"Clean temp files",
 	"Empty recycle bin",
 	"Lock computer",
+	"Screenshot - save to disk",
+	"Locate laptop - Wi-Fi position",
+	"Groups - start/stop bot sets",
 	"Telegram bot - phone control",
 	"Watchdog - keep bots running",
+	"Auto-start at login - toggle",
 	"Quit",
 }
 
@@ -65,6 +74,7 @@ type model struct {
 	watchAdd  bool
 	appPath   textinput.Model
 	starting  bool
+	groupIx   int
 	w, h      int
 }
 
@@ -308,8 +318,51 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.status = "unwatched " + name
 			}
 		}
+	case scrGroups:
+		names := m.groupNames()
+		switch key {
+		case "esc":
+			m.screen = scrMenu
+		case "up", "k":
+			if m.groupIx > 0 {
+				m.groupIx--
+			}
+		case "down", "j":
+			if m.groupIx < len(names)-1 {
+				m.groupIx++
+			}
+		case "s":
+			if len(names) > 0 {
+				name := names[m.groupIx]
+				ok := 0
+				for _, p := range m.cfg.Groups[name] {
+					if startApp(p) == nil {
+						ok++
+					}
+				}
+				m.status, m.err = fmt.Sprintf("group %s: started %d/%d", name, ok, len(m.cfg.Groups[name])), false
+			}
+		case "x":
+			if len(names) > 0 {
+				name := names[m.groupIx]
+				killed := 0
+				for _, p := range m.cfg.Groups[name] {
+					killed += killByName(filepath.Base(p))
+				}
+				m.status, m.err = fmt.Sprintf("group %s: stopped %d process(es)", name, killed), false
+			}
+		}
 	}
 	return m, nil
+}
+
+func (m *model) groupNames() []string {
+	names := make([]string, 0, len(m.cfg.Groups))
+	for n := range m.cfg.Groups {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
 }
 
 func (m *model) toggleBot() {
@@ -357,13 +410,51 @@ func (m *model) menuAction() (tea.Model, tea.Cmd) {
 			m.status, m.err = "computer locked - unlock to come back", false
 		}
 	case 4:
+		m.status, m.err = "taking screenshot...", false
+		return m, func() tea.Msg {
+			dir := filepath.Join(filepath.Dir(configPath()), "screens")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return errMsg("screenshot: " + err.Error())
+			}
+			path := filepath.Join(dir, "screen_"+time.Now().Format("20060102_150405")+".png")
+			if err := screenshot(path); err != nil {
+				return errMsg(err.Error())
+			}
+			return statusMsg("screenshot saved: " + path)
+		}
+	case 5:
+		m.status, m.err = "resolving Wi-Fi location...", false
+		return m, func() tea.Msg {
+			lat, lon, acc, err := wifiLocation()
+			if err != nil {
+				return errMsg("locate failed: " + err.Error())
+			}
+			return statusMsg(fmt.Sprintf("location: %.5f, %.5f (±%.0fm) %s", lat, lon, acc, mapsLink(lat, lon)))
+		}
+	case 6:
+		m.screen = scrGroups
+		m.groupIx = 0
+		return m, nil
+	case 7:
 		m.screen = scrBot
 		m.token.Focus()
 		return m, nil
-	case 5:
+	case 8:
 		m.screen = scrWatch
 		return m, nil
-	case 6:
+	case 9:
+		if autoStartInstalled() {
+			if err := setAutoStart(false); err != nil {
+				m.status, m.err = "autostart failed: "+err.Error(), true
+			} else {
+				m.status, m.err = "auto-start at login: off", false
+			}
+		} else if err := setAutoStart(true); err != nil {
+			m.status, m.err = "autostart failed: "+err.Error(), true
+		} else {
+			m.status, m.err = "auto-start at login: on", false
+		}
+	case 10:
 		if m.botCtx != nil {
 			m.botCtx()
 		}
@@ -451,6 +542,28 @@ func (m *model) View() string {
 		if !m.watchAdd {
 			b.WriteString("\n" + dimStyle.Render("a: add - d: remove - esc: back"))
 		}
+	case scrGroups:
+		b.WriteString(titleStyle.Render("Groups - start/stop bot sets") + "\n\n")
+		names := m.groupNames()
+		if len(names) == 0 {
+			b.WriteString(dimStyle.Render("  (no groups yet - add from Telegram: /group <name> <path>)") + "\n")
+		}
+		for i, name := range names {
+			paths := m.cfg.Groups[name]
+			running := 0
+			for _, p := range paths {
+				if processRunning(filepath.Base(p)) {
+					running++
+				}
+			}
+			line := fmt.Sprintf("%-16s %d running / %d", name, running, len(paths))
+			if i == m.groupIx {
+				b.WriteString(selStyle.Render("> "+line) + "\n")
+			} else {
+				b.WriteString("  " + line + "\n")
+			}
+		}
+		b.WriteString("\n" + dimStyle.Render("up/down: select - s: start all - x: stop all - esc: back"))
 	}
 	if m.status != "" {
 		b.WriteString("\n\n")

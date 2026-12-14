@@ -4,7 +4,9 @@ package main
 // instead of a full-screen console.
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"syscall"
 	"unsafe"
 )
@@ -14,6 +16,11 @@ type consoleCoord struct{ X, Y int16 }
 type consoleRect struct{ Left, Top, Right, Bottom int16 }
 
 func setupConsole(title string, cols, rows int16) {
+	// The console host honors "mode con" most reliably for the character grid.
+	if cmd := exec.Command("cmd", "/c", fmt.Sprintf("mode con cols=%d lines=%d", cols, rows)); cmd != nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		_ = cmd.Run()
+	}
 	k32 := syscall.NewLazyDLL("kernel32.dll")
 	user32 := syscall.NewLazyDLL("user32.dll")
 
