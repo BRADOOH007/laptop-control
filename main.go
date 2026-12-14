@@ -78,6 +78,7 @@ func main() {
 	}
 
 	m := newModel(cfg, wd, bot)
+	setupConsole("Laptop Control", 100, 32)
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
