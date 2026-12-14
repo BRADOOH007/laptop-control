@@ -42,6 +42,7 @@ var menuItems = []string{
 
 type procsMsg []ProcInfo
 type statusMsg string
+type errMsg string
 
 type model struct {
 	cfg    *Config
@@ -106,6 +107,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case statusMsg:
 		m.status = string(msg)
 		m.err = false
+		return m, nil
+	case errMsg:
+		m.status = string(msg)
+		m.err = true
 		return m, nil
 	}
 	return m, nil
@@ -274,13 +279,18 @@ func (m *model) menuAction() (tea.Model, tea.Cmd) {
 		m.procIx = 0
 		return m, refreshProcs()
 	case 1:
-		freed, removed, skipped, _ := cleanTemp()
-		m.status = fmt.Sprintf("temp cleaned: %d file(s), %.0f MB freed, %d skipped (in use)", removed, freed, skipped)
+		m.status, m.err = "cleaning temp files... (can take minutes)", false
+		return m, func() tea.Msg {
+			freed, removed, skipped, _ := cleanTemp()
+			return statusMsg(fmt.Sprintf("temp cleaned: %d file(s), %.0f MB freed, %d skipped (in use or recent)", removed, freed, skipped))
+		}
 	case 2:
-		if err := emptyRecycleBin(); err != nil {
-			m.status, m.err = "recycle bin: "+err.Error(), true
-		} else {
-			m.status = "recycle bin emptied"
+		m.status, m.err = "emptying recycle bin...", false
+		return m, func() tea.Msg {
+			if err := emptyRecycleBin(); err != nil {
+				return errMsg("recycle bin: " + err.Error())
+			}
+			return statusMsg("recycle bin emptied")
 		}
 	case 3:
 		if err := lockWorkstation(); err != nil {

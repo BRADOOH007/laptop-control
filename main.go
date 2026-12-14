@@ -31,6 +31,41 @@ func main() {
 		go bot.Run(ctx)
 	}
 
+	// Headless one-shot modes: clean, bin, lock, ps.
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "clean":
+			freed, removed, skipped, _ := cleanTemp()
+			fmt.Printf("temp cleaned: %d file(s), %.0f MB freed, %d skipped (in use or recent)\n", removed, freed, skipped)
+			return
+		case "bin":
+			if err := emptyRecycleBin(); err != nil {
+				fmt.Println("recycle bin:", err)
+			} else {
+				fmt.Println("recycle bin emptied")
+			}
+			return
+		case "lock":
+			if err := lockWorkstation(); err != nil {
+				fmt.Println("lock failed:", err)
+			}
+			return
+		case "ps":
+			procs, err := listProcesses()
+			if err != nil {
+				fmt.Println("process list failed:", err)
+				return
+			}
+			for i, p := range procs {
+				if i >= 20 {
+					break
+				}
+				fmt.Printf("%-26s pid %-7d mem %6.0f MB\n", p.Name, p.PID, float64(p.Memory)/1024/1024)
+			}
+			return
+		}
+	}
+
 	// --bot: headless mode for a background/scheduled instance.
 	if len(os.Args) > 1 && os.Args[1] == "--bot" {
 		if !bot.ready() {
