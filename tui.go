@@ -423,11 +423,15 @@ func (m *model) menuAction() (tea.Model, tea.Cmd) {
 			return statusMsg("screenshot saved: " + path)
 		}
 	case 5:
-		m.status, m.err = "resolving Wi-Fi location...", false
+		m.status, m.err = "resolving location...", false
 		return m, func() tea.Msg {
 			lat, lon, acc, err := wifiLocation()
 			if err != nil {
-				return errMsg("locate failed: " + err.Error())
+				ilat, ilon, label, ierr := ipLocation()
+				if ierr != nil {
+					return errMsg("locate failed: " + err.Error())
+				}
+				return statusMsg(fmt.Sprintf("approximate (IP): %s %.4f, %.4f %s", label, ilat, ilon, mapsLink(ilat, ilon)))
 			}
 			return statusMsg(fmt.Sprintf("location: %.5f, %.5f (±%.0fm) %s", lat, lon, acc, mapsLink(lat, lon)))
 		}

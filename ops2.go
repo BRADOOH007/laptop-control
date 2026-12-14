@@ -104,6 +104,38 @@ func mapsLink(lat, lon float64) string {
 	return fmt.Sprintf("https://maps.google.com/?q=%.5f,%.5f", lat, lon)
 }
 
+// ipLocation is the coarse fallback when Wi-Fi scanning is blocked: the public
+// IP resolves to a city-level position with no permissions needed.
+func ipLocation() (float64, float64, string, error) {
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get("https://ipinfo.io/json")
+	if err != nil {
+		return 0, 0, "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	var out struct {
+		Loc     string `json:"loc"`
+		City    string `json:"city"`
+		Region  string `json:"region"`
+		Country string `json:"country"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || out.Loc == "" {
+		return 0, 0, "", fmt.Errorf("ip location not resolved")
+	}
+	parts := strings.Split(out.Loc, ",")
+	if len(parts) != 2 {
+		return 0, 0, "", fmt.Errorf("bad ip location")
+	}
+	lat, err1 := strconv.ParseFloat(parts[0], 64)
+	lon, err2 := strconv.ParseFloat(parts[1], 64)
+	if err1 != nil || err2 != nil {
+		return 0, 0, "", fmt.Errorf("bad ip location")
+	}
+	label := strings.Trim(strings.Join([]string{out.City, out.Region, out.Country}, ", "), ", ")
+	return lat, lon, label, nil
+}
+
 // setAutoStart registers (or removes) the bot at user login via the Run key.
 func setAutoStart(enable bool) error {
 	exe, err := os.Executable()

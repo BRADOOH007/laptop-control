@@ -148,10 +148,15 @@ func (b *Bot) handleRemote(chatID int64, cmd, arg string) bool {
 		b.send(chatID, "> "+arg+"\n"+state+"\n"+text)
 		return true
 	case "/locate", "/location":
-		b.send(chatID, "scanning Wi-Fi...")
+		b.send(chatID, "resolving location...")
 		lat, lon, acc, err := wifiLocation()
 		if err != nil {
-			b.send(chatID, "location failed: "+err.Error())
+			ilat, ilon, label, ierr := ipLocation()
+			if ierr != nil {
+				b.send(chatID, "location failed: "+err.Error()+" / ip fallback: "+ierr.Error())
+				return true
+			}
+			b.send(chatID, fmt.Sprintf("approximate location (IP): %s\n%.4f, %.4f\n%s\n(precise Wi-Fi location needs Location services: ms-settings:privacy-location)", label, ilat, ilon, mapsLink(ilat, ilon)))
 			return true
 		}
 		b.send(chatID, fmt.Sprintf("location: %.5f, %.5f (±%.0fm)\n%s", lat, lon, acc, mapsLink(lat, lon)))
