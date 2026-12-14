@@ -1,0 +1,51 @@
+package main
+
+// laptopctl: one exe to watch and drive this laptop - from the desk (TUI) or
+// from the phone (Telegram bot). All actions are local; the bot only talks to
+// Telegram's API and only for allow-listed chats.
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func main() {
+	cfg := loadConfig()
+	wd := NewWatchdog(cfg)
+	bot := NewBot(cfg, wd)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wd.SetAlert(func(text string) {
+		if bot.ready() {
+			bot.broadcast(text)
+		}
+	})
+	go wd.Run(ctx)
+
+	// The bot starts automatically when a token is configured.
+	if bot.ready() && cfg.BotEnabled {
+		go bot.Run(ctx)
+	}
+
+	// --bot: headless mode for a background/scheduled instance.
+	if len(os.Args) > 1 && os.Args[1] == "--bot" {
+		if !bot.ready() {
+			fmt.Fprintln(os.Stderr, "no Telegram token configured (", configPath(), ")")
+			os.Exit(1)
+		}
+		fmt.Println("laptopctl bot mode - polling Telegram. Ctrl+C to stop.")
+		<-ctx.Done()
+		return
+	}
+
+	m := newModel(cfg, wd, bot)
+	p := tea.NewProgram(m, tea.WithAltScreen())
+	if _, err := p.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
